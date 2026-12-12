@@ -3,7 +3,8 @@ import { RouteComponentProps } from "react-router-dom";
 
 export interface BookCoverProps extends RouteComponentProps<any> {
   book: BookModel;
-  currentBook: BookModel;
+  currentBook?: BookModel;
+  isActionDialogTarget?: boolean;
   isOpenActionDialog: boolean;
   isServerMode?: boolean;
   isCollapsed: boolean;

@@ -3,8 +3,9 @@ import { RouteComponentProps } from "react-router-dom";
 
 export interface BookCardProps extends RouteComponentProps<any> {
   book: BookModel;
-  currentBook: BookModel;
+  currentBook?: BookModel;
   isOpenActionDialog: boolean;
+  isActionDialogTarget?: boolean;
   isServerMode?: boolean;
   isSelectBook: boolean;
   isSelected: boolean;

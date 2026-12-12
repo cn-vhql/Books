@@ -10,13 +10,26 @@ import {
 } from "../../store/actions";
 import { withTranslation } from "react-i18next";
 import BookCardItem from "./component";
+import BookModel from "../../models/Book";
 import { stateType } from "../../store";
 import { withRouter } from "react-router-dom";
 
-const mapStateToProps = (state: stateType) => {
+const mapStateToProps = (
+  state: stateType,
+  ownProps: { book: BookModel }
+) => {
+  const currentBookKey = state.book.currentBook
+    ? state.book.currentBook.key
+    : "";
   return {
     isOpenActionDialog: state.book.isOpenActionDialog,
-    currentBook: state.book.currentBook,
+    // Derive a boolean instead of subscribing to the whole currentBook object:
+    // clicking a book replaces currentBook and would otherwise re-render every
+    // card in the grid. Now only the two cards involved change.
+    isActionDialogTarget:
+      !!state.book.isOpenActionDialog &&
+      !!currentBookKey &&
+      ownProps.book.key === currentBookKey,
     isSelectBook: state.manager.isSelectBook,
     selectedBooks: state.manager.selectedBooks,
     refreshBookKey: state.manager.refreshBookKey,

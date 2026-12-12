@@ -237,7 +237,7 @@ const BookCoverItem: React.FC<BookCoverProps> = (props) => {
           </div>
         </div>
       </div>
-      {props.isOpenActionDialog && props.book.key === props.currentBook.key ? (
+      {props.isActionDialogTarget ? (
         <ActionDialog {...(actionProps as any)} />
       ) : null}
     </>

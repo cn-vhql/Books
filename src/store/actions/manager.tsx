@@ -128,11 +128,16 @@ export function handleNoteSortCode(noteSortCode: {
 }
 
 export function handleFetchBooks(page?: number, pageSize?: number, tag?: string) {
-  return async (dispatch: Dispatch) => {
+  return async (dispatch: Dispatch, getState?: () => any) => {
     if (ServerLibrary.isEnabled()) {
       try {
         const booksPage = page || 1;
-        const booksPerPage = pageSize || 24;
+        // Keep the user's chosen page size when a caller does not pass one.
+        const storedPageSize =
+          typeof getState === "function"
+            ? Number(getState()?.manager?.booksPageSize) || 0
+            : 0;
+        const booksPerPage = pageSize || storedPageSize || 24;
         const response = await ServerLibrary.getBooks({
           page: booksPage,
           pageSize: booksPerPage,

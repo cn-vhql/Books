@@ -49,12 +49,20 @@ function getBookCountPerPage() {
 
 class BookList extends React.Component<BookListProps, BookListState> {
   private scrollContainer: React.RefObject<HTMLUListElement>;
+  private parentRef: React.RefObject<HTMLDivElement>;
+  private tagPanelRef: React.RefObject<HTMLDivElement>;
+  private tagPanelObserver: ResizeObserver | null = null;
+  // Page number we asked the server for, so the append can be matched to the
+  // response even though the store dispatches books before booksPage.
+  private pendingAppendPage: number | null = null;
   private visibilityChangeHandler: ((event: Event) => void) | null = null;
   private resizeHandler: (() => void) | null = null;
 
   constructor(props: BookListProps) {
     super(props);
     this.scrollContainer = React.createRef();
+    this.parentRef = React.createRef();
+    this.tagPanelRef = React.createRef();
     this.state = {
       favoriteBooks: Object.keys(
         ConfigService.getAllListConfig("favoriteBooks")
@@ -67,6 +75,13 @@ class BookList extends React.Component<BookListProps, BookListState> {
       cardScale: parseFloat(ConfigService.getReaderConfig("cardScale") || "1"),
       readingStatusFilter: "",
       tagFilter: "",
+      infiniteScroll:
+        ConfigService.getReaderConfig("booksInfiniteScroll") === "yes",
+      accumulatedBooks: [],
+      isLoadingServerPage: false,
+      reachedServerEnd: false,
+      isTagPanelExpanded: false,
+      tagPanelHeight: 0,
       serverPage: 1,
       tagStats: [],
       taggedBooksCount: 0,
@@ -74,17 +89,35 @@ class BookList extends React.Component<BookListProps, BookListState> {
     };
   }
   UNSAFE_componentWillMount() {
-    this.props.handleFetchBooks();
+    const storedPageSize = Number(
+      ConfigService.getReaderConfig("booksPageSize")
+    );
+    this.props.handleFetchBooks(
+      1,
+      storedPageSize > 0 ? storedPageSize : undefined
+    );
   }
 
   async componentDidMount() {
+    // Attach the scroll listener before any early return: in server mode the
+    // first book page usually arrives after mount (props.books is still null),
+    // and a listener attached later inside the branches below would be missed.
+    // addEventListener de-duplicates identical listeners, so the later call
+    // inside the branches is harmless.
+    this.setupScrollListener();
     // The library request is asynchronous. Do not treat the initial null
     // value as an empty library before the first response arrives.
     if (!this.props.books) {
       return;
     }
     if (DatabaseService.isServerMode()) {
+      this.setState({ accumulatedBooks: this.props.books || [] }, () =>
+        this.fillViewportIfNeeded()
+      );
       await this.loadServerTagStats();
+      this.setupTagPanelObserver();
+      // Server mode paginates by an explicit page size, so a resize must not
+      // re-request the current page (that would jump the scroll position).
       return;
     }
     this.setState({
@@ -102,7 +135,7 @@ class BookList extends React.Component<BookListProps, BookListState> {
     this.setupScrollListener();
 
     // 保存 visibilitychange 监听器引用
-    this.visibilityChangeHandler = async (event) => {
+    this.visibilityChangeHandler = async () => {
       if (document.visibilityState === "visible" && !isElectron) {
         await this.handleFinishReading();
       }
@@ -111,7 +144,7 @@ class BookList extends React.Component<BookListProps, BookListState> {
 
     if (isElectron) {
       const { ipcRenderer } = window.require("electron");
-      ipcRenderer.on("reading-finished", async (event: any, config: any) => {
+      ipcRenderer.on("reading-finished", async () => {
         this.handleFinishReading();
       });
     }
@@ -123,6 +156,10 @@ class BookList extends React.Component<BookListProps, BookListState> {
   componentWillUnmount() {
     // 清理滚动监听器
     this.cleanupScrollListener();
+    if (this.tagPanelObserver) {
+      this.tagPanelObserver.disconnect();
+      this.tagPanelObserver = null;
+    }
 
     // 清理 resize 监听器
     if (this.resizeHandler) {
@@ -147,41 +184,146 @@ class BookList extends React.Component<BookListProps, BookListState> {
   }
 
   componentDidUpdate(prevProps: BookListProps, prevState: BookListState) {
+    const isServerMode = DatabaseService.isServerMode();
+    const nextPage = this.props.booksPage || 1;
+    // Infinite scroll appends the page we explicitly asked for. The store
+    // dispatches HANDLE_BOOKS before HANDLE_BOOKS_PAGE, so on the render that
+    // carries the new page `booksPage` is still the previous value; matching a
+    // page delta between renders therefore misses the response. Track the
+    // page we requested instead.
+    const isAppendingServerPage =
+      isServerMode &&
+      this.isInfiniteScrollActive() &&
+      this.pendingAppendPage !== null &&
+      prevProps.books !== this.props.books;
+
+    if (isAppendingServerPage) {
+      const knownKeys = new Set(
+        this.state.accumulatedBooks.map((book) => book.key)
+      );
+      const nextBooks = (this.props.books || []).filter(
+        (book) => !knownKeys.has(book.key)
+      );
+      this.pendingAppendPage = null;
+      this.setState(
+        {
+          accumulatedBooks: [...this.state.accumulatedBooks, ...nextBooks],
+          // An empty page means the server has nothing left to give, even when
+          // it does not report a total count.
+          reachedServerEnd: nextBooks.length === 0,
+          isLoadingServerPage: false,
+        },
+        () => this.fillViewportIfNeeded()
+      );
+    }
+
     // 当书籍列表更新时，重置显示数量
     if (
-      prevProps.books !== this.props.books ||
-      prevProps.searchResults !== this.props.searchResults ||
-      prevProps.isSearch !== this.props.isSearch ||
-      prevProps.mode !== this.props.mode ||
-      prevProps.shelfTitle !== this.props.shelfTitle
+      !isAppendingServerPage &&
+      (prevProps.books !== this.props.books ||
+        prevProps.searchResults !== this.props.searchResults ||
+        prevProps.isSearch !== this.props.isSearch ||
+        prevProps.mode !== this.props.mode ||
+        prevProps.shelfTitle !== this.props.shelfTitle)
     ) {
-      this.setState({
-        displayedBooksCount: getBookCountPerPage(),
-        isLoadingMore: false,
-        serverPage: 1,
-      });
+      this.setState(
+        {
+          displayedBooksCount: getBookCountPerPage(),
+          isLoadingMore: false,
+          isLoadingServerPage: false,
+          reachedServerEnd: false,
+          serverPage: nextPage,
+          accumulatedBooks: isServerMode ? this.props.books || [] : [],
+        },
+        () => this.fillViewportIfNeeded()
+      );
+      this.pendingAppendPage = null;
       this.props.handleLoadMore(false);
       // 滚动到顶部
       if (this.scrollContainer.current) {
         this.scrollContainer.current.scrollTop = 0;
       }
+      if (this.parentRef.current) {
+        this.parentRef.current.scrollTop = 0;
+      }
       // 重新加载完整的书籍数据
       this.loadFullBooksData();
-      if (DatabaseService.isServerMode()) {
+      if (isServerMode) {
         this.loadServerTagStats();
       }
     }
     // 阅读状态筛选变化时，重新加载完整书籍数据
     if (prevState.readingStatusFilter !== this.state.readingStatusFilter) {
       this.loadFullBooksData();
-      if (DatabaseService.isServerMode()) {
-        this.props.handleFetchBooks(1, this.props.booksPageSize, this.state.tagFilter);
+      if (isServerMode) {
+        this.props.handleFetchBooks(
+          1,
+          this.props.booksPageSize,
+          this.state.tagFilter
+        );
       }
     }
     if (prevState.tagFilter !== this.state.tagFilter) {
-      this.props.handleFetchBooks(1, this.props.booksPageSize, this.state.tagFilter);
+      if (isServerMode) {
+        this.props.handleFetchBooks(
+          1,
+          this.props.booksPageSize,
+          this.state.tagFilter
+        );
+      }
+    }
+    if (prevState.infiniteScroll !== this.state.infiniteScroll) {
+      this.setState(
+        {
+          accumulatedBooks: isServerMode ? this.props.books || [] : [],
+          isLoadingServerPage: false,
+          reachedServerEnd: false,
+        },
+        () => {
+          if (this.parentRef.current) {
+            this.parentRef.current.scrollTop = 0;
+          }
+          if (this.isInfiniteScrollActive()) {
+            this.fillViewportIfNeeded();
+          }
+        }
+      );
+      if (isServerMode) {
+        this.props.handleFetchBooks(
+          1,
+          this.props.booksPageSize,
+          this.state.tagFilter
+        );
+      }
     }
   }
+
+  // 标签面板高度随展开/收起与换行变化，用 ResizeObserver 同步偏移量，
+  // 避免把偏移量写死成固定值导致列表被遮挡或留白。
+  setupTagPanelObserver = () => {
+    if (typeof ResizeObserver === "undefined") return;
+    const panel = this.tagPanelRef.current;
+    if (!panel) return;
+    if (this.tagPanelObserver) {
+      this.tagPanelObserver.disconnect();
+    }
+    const measure = () => {
+      const height = panel.getBoundingClientRect().height;
+      if (Math.abs(height - this.state.tagPanelHeight) > 0.5) {
+        this.setState({ tagPanelHeight: height });
+      }
+    };
+    this.tagPanelObserver = new ResizeObserver(measure);
+    this.tagPanelObserver.observe(panel);
+    measure();
+  };
+
+  toggleTagPanel = () => {
+    this.setState(
+      (prev) => ({ isTagPanelExpanded: !prev.isTagPanelExpanded }),
+      () => this.setupTagPanelObserver()
+    );
+  };
 
   loadServerTagStats = async () => {
     if (!DatabaseService.isServerMode()) {
@@ -189,11 +331,14 @@ class BookList extends React.Component<BookListProps, BookListState> {
     }
     try {
       const response = await ServerLibrary.getTags();
-      this.setState({
-        tagStats: response.items || [],
-        taggedBooksCount: response.taggedBooksCount || 0,
-        totalTagBooks: response.totalBooks || 0,
-      });
+      this.setState(
+        {
+          tagStats: response.items || [],
+          taggedBooksCount: response.taggedBooksCount || 0,
+          totalTagBooks: response.totalBooks || 0,
+        },
+        () => this.setupTagPanelObserver()
+      );
     } catch (error) {
       console.error("Failed to load server tag stats:", error);
     }
@@ -222,21 +367,20 @@ class BookList extends React.Component<BookListProps, BookListState> {
     this.setState({ fullBooksData });
   };
   handleFinishReading = async () => {
-    if (!this.scrollContainer.current) return;
-    if (
-      this.scrollContainer.current &&
-      this.scrollContainer.current.scrollTop > 100
-    ) {
+    const scrollTop = this.parentRef.current
+      ? this.parentRef.current.scrollTop
+      : 0;
+    if (scrollTop > 100) {
       //ignore if the scroll is not at top
     } else {
       this.props.handleFetchBooks();
     }
   };
 
+  // The real scroller is .book-list-container-parent, which already has an
+  // onScroll={this.handleScroll} React handler. This helper only exists for
+  // the local (non-server) mode list element, so keep it idempotent.
   setupScrollListener = () => {
-    if (DatabaseService.isServerMode()) {
-      return;
-    }
     const scrollContainer = this.scrollContainer.current;
     if (scrollContainer) {
       scrollContainer.addEventListener("scroll", this.handleScroll);
@@ -251,14 +395,68 @@ class BookList extends React.Component<BookListProps, BookListState> {
   };
 
   handleScroll = () => {
-    const scrollContainer = this.scrollContainer.current;
-    if (!scrollContainer || this.state.isLoadingMore) return;
+    const parent = this.parentRef.current;
+    const list = this.scrollContainer.current;
+    if (!parent || !list) return;
+    if (this.state.isLoadingMore || this.state.isLoadingServerPage) return;
 
-    const { scrollTop, scrollHeight, clientHeight } = scrollContainer;
+    // The list element itself has no own scrollbar; the parent is the scroller.
+    const scrollTop = Math.max(parent.scrollTop, list.scrollTop);
+    const scrollHeight = Math.max(parent.scrollHeight, list.scrollHeight);
+    const clientHeight = parent.clientHeight;
     // 当滚动到底部附近时触发加载更多
-    if (scrollTop + clientHeight >= scrollHeight - 300) {
-      this.loadMoreBooks();
+    if (scrollTop + clientHeight >= scrollHeight - 400) {
+      if (DatabaseService.isServerMode()) {
+        this.loadMoreServerBooks();
+      } else {
+        this.loadMoreBooks();
+      }
     }
+  };
+
+  // A page of results may not be tall enough to produce a scrollbar (for
+  // example in list view or on a large screen); keep requesting pages until
+  // the container can scroll or the library is exhausted.
+  fillViewportIfNeeded = () => {
+    const parent = this.parentRef.current;
+    if (!parent || !this.isInfiniteScrollActive()) return;
+    if (!DatabaseService.isServerMode()) return;
+    if (this.state.isLoadingServerPage) return;
+    if (parent.scrollHeight > parent.clientHeight + 40) return;
+    this.loadMoreServerBooks();
+  };
+
+  // 瀑布流只在服务端书库首页生效，搜索/书架/收藏页仍然按页渲染
+  isInfiniteScrollActive = () => {
+    return (
+      this.state.infiniteScroll &&
+      !this.props.isSearch &&
+      !this.props.shelfTitle &&
+      this.props.mode !== "favorite"
+    );
+  };
+
+  loadMoreServerBooks = () => {
+    if (!this.isInfiniteScrollActive()) return;
+    if (this.state.reachedServerEnd) return;
+    if (this.state.isLoadingServerPage) return;
+    const currentPage = this.props.booksPage || 1;
+    const pageSize = this.props.booksPageSize || 24;
+    const totalBooks = this.props.totalBooksCount || 0;
+    if (totalBooks > 0 && currentPage * pageSize >= totalBooks) {
+      return;
+    }
+    const isServerMainLibraryMode =
+      !this.props.isSearch &&
+      !this.props.shelfTitle &&
+      this.props.mode !== "favorite";
+    this.pendingAppendPage = currentPage + 1;
+    this.setState({ isLoadingServerPage: true });
+    this.props.handleFetchBooks(
+      currentPage + 1,
+      pageSize,
+      isServerMainLibraryMode ? this.state.tagFilter : undefined
+    );
   };
 
   loadMoreBooks = () => {
@@ -392,7 +590,11 @@ class BookList extends React.Component<BookListProps, BookListState> {
     });
     return Array.from(counts.entries())
       .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => (b.count !== a.count ? b.count - a.count : a.name.localeCompare(b.name, "zh-CN")));
+      .sort((a, b) =>
+        b.count !== a.count
+          ? b.count - a.count
+          : a.name.localeCompare(b.name, "zh-CN")
+      );
   };
 
   handleTagFilterChange = (tag: string) => {
@@ -402,7 +604,13 @@ class BookList extends React.Component<BookListProps, BookListState> {
   };
 
   renderBookList = (books: Book[], bookMode: string) => {
-    if (books.length === 0 && !this.props.isSearch) {
+    // 瀑布流加载中（例如筛选后当前页没有匹配项）不能直接跳到空书架，
+    // 要继续拉取下一页直到出现匹配项或书库到底。
+    const canStillLoadPages =
+      this.isInfiniteScrollActive() &&
+      !this.state.reachedServerEnd &&
+      (this.props.totalBooksCount || 0) > 0;
+    if (books.length === 0 && !this.props.isSearch && !canStillLoadPages) {
       return <Redirect to="/manager/empty" />;
     }
     if (bookMode !== currentBookMode) {
@@ -474,14 +682,19 @@ class BookList extends React.Component<BookListProps, BookListState> {
       bookMode === "search"
         ? this.props.searchResults
         : bookMode === "shelf"
-          ? this.handleShelf(serverHomeBooks || this.props.books, this.props.shelfTitle)
+          ? this.handleShelf(
+              serverHomeBooks || this.props.books,
+              this.props.shelfTitle
+            )
           : bookMode === "favorite"
             ? this.handleKeyFilter(
                 serverHomeBooks || this.props.books,
                 ConfigService.getAllListConfig("favoriteBooks")
               )
             : bookMode === "hide"
-              ? this.handleFilterShelfBook((serverHomeBooks || this.props.books) as BookModel[])
+              ? this.handleFilterShelfBook(
+                  (serverHomeBooks || this.props.books) as BookModel[]
+                )
               : serverHomeBooks || this.props.books;
     if (
       bookMode === "home" &&
@@ -535,19 +748,40 @@ class BookList extends React.Component<BookListProps, BookListState> {
     const totalBooks = DatabaseService.isServerMode()
       ? this.props.totalBooksCount || books.length
       : books.length;
-    const totalPages = Math.max(
-      1,
-      Math.ceil(totalBooks / pageSize)
-    );
+    const totalPages = Math.max(1, Math.ceil(totalBooks / pageSize));
     const currentPage = this.props.booksPage || 1;
-    const pagedBooks = books;
+    const isServerMode = DatabaseService.isServerMode();
+    const infiniteScroll = isServerMode && this.isInfiniteScrollActive();
+    // In infinite-scroll mode the list keeps every page already loaded.
+    let pagedBooks =
+      isServerMode && infiniteScroll ? this.state.accumulatedBooks : books;
+    // 阅读状态是本地进度，服务端无法过滤，因此对已加载的书籍做客户端过滤；
+    // 过滤后如果不够铺满可视区域，fillViewportIfNeeded 会继续拉下一页。
+    if (infiniteScroll && this.state.readingStatusFilter) {
+      pagedBooks = this.filterBooksByReadingStatus(
+        pagedBooks as unknown as Book[],
+        this.state.readingStatusFilter
+      ) as unknown as BookModel[];
+    }
+    const hasMoreServerPages =
+      !this.state.reachedServerEnd && totalBooks > currentPage * pageSize;
     const tagStats = this.state.tagStats;
     const hasTagPanel = isServerMainLibraryMode && tagStats.length > 0;
+    // 标签面板高度用实测值（ResizeObserver 同步），收起时只剩一行切换栏。
+    // 面板本身定位在 top:64px（顶栏之下），所以偏移量要加上 64。
+    const tagPanelOffset = hasTagPanel
+      ? 64 + Math.round(this.state.tagPanelHeight || 60)
+      : 0;
     const containerStyle = {
       ...(this.props.isCollapsed
         ? { width: "calc(100vw - 70px)", left: "70px" }
         : {}),
-      ...(hasTagPanel ? { top: "124px", height: "calc(100% - 124px)" } : {}),
+      ...(hasTagPanel
+        ? {
+            top: `${tagPanelOffset}px`,
+            height: `calc(100% - ${tagPanelOffset}px)`,
+          }
+        : {}),
     };
     return (
       <>
@@ -577,9 +811,7 @@ class BookList extends React.Component<BookListProps, BookListState> {
                 title="调整封面大小"
               />
             )}
-            <div className="book-list-total-page">
-              共 {totalBooks} 本书
-            </div>
+            <div className="book-list-total-page">共 {totalBooks} 本书</div>
             <select
               className="lang-setting-dropdown"
               value={this.state.readingStatusFilter}
@@ -606,42 +838,136 @@ class BookList extends React.Component<BookListProps, BookListState> {
         </div>
         {hasTagPanel && (
           <div
-            className="book-list-tag-panel"
+            className={`book-list-tag-panel${
+              this.state.isTagPanelExpanded ? " expanded" : " collapsed"
+            }`}
+            ref={this.tagPanelRef}
             style={
               this.props.isCollapsed
                 ? { width: "calc(100% - 70px)", left: "70px" }
                 : {}
             }
           >
-            <div className="book-list-tag-filters">
+            <div className="book-list-tag-head">
+              <span className="book-list-tag-head-label">
+                全部标签
+                <span className="book-list-tag-head-count">
+                  {this.state.totalTagBooks || totalBooks}
+                </span>
+              </span>
+              {this.state.tagFilter && (
+                <span className="book-list-tag-active">
+                  {this.state.tagFilter}
+                </span>
+              )}
               <button
                 type="button"
-                className={`book-list-tag-chip ${this.state.tagFilter ? "" : "active"}`}
-                onClick={() => this.setState({ tagFilter: "" })}
+                className="book-list-tag-toggle"
+                onClick={this.toggleTagPanel}
+                aria-expanded={this.state.isTagPanelExpanded}
               >
-                全部标签
-                <span>{this.state.totalTagBooks || totalBooks}</span>
+                {this.state.isTagPanelExpanded ? "收起" : "展开"}
+                <span
+                  className={`book-list-tag-caret${
+                    this.state.isTagPanelExpanded ? " up" : ""
+                  }`}
+                  aria-hidden="true"
+                />
               </button>
-              {tagStats.map((tag) => (
+            </div>
+            {this.state.isTagPanelExpanded && (
+              <div className="book-list-tag-chips">
                 <button
-                  key={tag.name}
                   type="button"
                   className={`book-list-tag-chip ${
-                    this.state.tagFilter === tag.name ? "active" : ""
+                    this.state.tagFilter ? "" : "active"
                   }`}
-                  onClick={() => this.handleTagFilterChange(tag.name)}
+                  onClick={() => this.setState({ tagFilter: "" })}
                 >
-                  {tag.name}
-                  <span>{tag.count}</span>
+                  全部
+                  <span>{this.state.totalTagBooks || totalBooks}</span>
                 </button>
-              ))}
-            </div>
+                {tagStats.map((tag) => (
+                  <button
+                    key={tag.name}
+                    type="button"
+                    className={`book-list-tag-chip ${
+                      this.state.tagFilter === tag.name ? "active" : ""
+                    }`}
+                    onClick={() => this.handleTagFilterChange(tag.name)}
+                  >
+                    {tag.name}
+                    <span>{tag.count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
         <div
           className="book-list-container-parent"
           style={containerStyle}
+          ref={this.parentRef}
+          onScroll={this.handleScroll}
         >
+          {isServerMainLibraryMode && (
+            <div className="book-list-toolbar">
+              <span className="book-list-toolbar-total">
+                共 {totalBooks} 本书
+              </span>
+              <label className="book-list-toolbar-field">
+                <span>每页</span>
+                <select
+                  className="lang-setting-dropdown book-list-page-size"
+                  value={pageSize}
+                  title="每页显示数量"
+                  onChange={(e) => {
+                    const nextPageSize = Number(e.target.value);
+                    ConfigService.setReaderConfig(
+                      "booksPageSize",
+                      String(nextPageSize)
+                    );
+                    this.setState({
+                      accumulatedBooks: [],
+                      reachedServerEnd: false,
+                      isLoadingServerPage: false,
+                    });
+                    this.props.handleFetchBooks(
+                      1,
+                      nextPageSize,
+                      this.state.tagFilter
+                    );
+                  }}
+                >
+                  {[12, 24, 48, 96, 200].map((size) => (
+                    <option
+                      key={size}
+                      value={size}
+                      className="lang-setting-option"
+                    >
+                      {size}
+                    </option>
+                  ))}
+                </select>
+                <span>本</span>
+              </label>
+              <label className="book-list-infinite-toggle">
+                <input
+                  type="checkbox"
+                  checked={this.state.infiniteScroll}
+                  onChange={(e) => {
+                    const enabled = e.target.checked;
+                    ConfigService.setReaderConfig(
+                      "booksInfiniteScroll",
+                      enabled ? "yes" : "no"
+                    );
+                    this.setState({ infiniteScroll: enabled });
+                  }}
+                />
+                <span>瀑布流加载</span>
+              </label>
+            </div>
+          )}
           <div className="book-list-container">
             <ul
               className="book-list-item-box"
@@ -654,41 +980,50 @@ class BookList extends React.Component<BookListProps, BookListState> {
               {this.renderBookList(pagedBooks, bookMode)}
             </ul>
           </div>
-          {DatabaseService.isServerMode() && !this.props.isSearch && (
-            <div
-              className="server-books-pagination"
-            >
-              <button
-                type="button"
-                className="detail-dialog-server-secondary"
-                disabled={currentPage <= 1}
-                onClick={() => {
-                  this.props.handleFetchBooks(
-                    Math.max(1, currentPage - 1),
-                    this.props.booksPageSize,
-                    isServerMainLibraryMode ? this.state.tagFilter : undefined
-                  );
-                }}
-              >
-                上一页
-              </button>
-              <span style={{ color: "var(--text-color)", fontSize: "14px" }}>
-                第 {currentPage} / {totalPages} 页
-              </span>
-              <button
-                type="button"
-                className="detail-dialog-server-primary"
-                disabled={currentPage >= totalPages}
-                onClick={() => {
-                  this.props.handleFetchBooks(
-                    Math.min(totalPages, currentPage + 1),
-                    this.props.booksPageSize,
-                    isServerMainLibraryMode ? this.state.tagFilter : undefined
-                  );
-                }}
-              >
-                下一页
-              </button>
+          {DatabaseService.isServerMode() &&
+            !this.props.isSearch &&
+            !infiniteScroll && (
+              <div className="server-books-pagination">
+                <button
+                  type="button"
+                  className="detail-dialog-server-secondary"
+                  disabled={currentPage <= 1}
+                  onClick={() => {
+                    this.props.handleFetchBooks(
+                      Math.max(1, currentPage - 1),
+                      this.props.booksPageSize,
+                      isServerMainLibraryMode ? this.state.tagFilter : undefined
+                    );
+                  }}
+                >
+                  上一页
+                </button>
+                <span style={{ color: "var(--text-color)", fontSize: "14px" }}>
+                  第 {currentPage} / {totalPages} 页
+                </span>
+                <button
+                  type="button"
+                  className="detail-dialog-server-primary"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => {
+                    this.props.handleFetchBooks(
+                      Math.min(totalPages, currentPage + 1),
+                      this.props.booksPageSize,
+                      isServerMainLibraryMode ? this.state.tagFilter : undefined
+                    );
+                  }}
+                >
+                  下一页
+                </button>
+              </div>
+            )}
+          {infiniteScroll && (
+            <div className="server-books-pagination server-books-infinite-status">
+              {hasMoreServerPages
+                ? this.state.isLoadingServerPage
+                  ? "正在加载更多..."
+                  : "向下滚动加载更多"
+                : `已加载全部 ${pagedBooks.length} 本书`}
             </div>
           )}
         </div>

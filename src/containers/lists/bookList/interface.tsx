@@ -34,6 +34,12 @@ export interface BookListState {
   readingStatusFilter: string;
   tagFilter: string;
   serverPage: number;
+  accumulatedBooks: BookModel[];
+  isLoadingServerPage: boolean;
+  reachedServerEnd: boolean;
+  infiniteScroll: boolean;
+  isTagPanelExpanded: boolean;
+  tagPanelHeight: number;
   tagStats: { name: string; count: number }[];
   taggedBooksCount: number;
   totalTagBooks: number;

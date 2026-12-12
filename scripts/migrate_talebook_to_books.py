@@ -6,13 +6,21 @@ import sqlite3
 from pathlib import Path
 
 
-SOURCE_LIBRARY = Path("/vol1/data/talebook/book/books/library")
+def _path_env(name: str, default: Path | str) -> Path:
+    """Read a path from the environment so no host-specific path is committed."""
+    value = os.environ.get(name)
+    return Path(value).expanduser() if value else Path(default).expanduser()
+
+
+# All paths come from the environment; the defaults are relative to the repo so
+# this script works on any machine without editing it.
+SOURCE_LIBRARY = _path_env("TALEBOOK_LIBRARY", "./talebook/library")
 SOURCE_DB = SOURCE_LIBRARY / "metadata.db"
-TARGET_ROOT = Path("/vol1/data/Books/data/uploads")
+TARGET_ROOT = _path_env("BOOKS_UPLOADS_DIR", "./data/uploads")
 TARGET_BOOK_DIR = TARGET_ROOT / "book"
 TARGET_COVER_DIR = TARGET_ROOT / "cover"
 TARGET_CONFIG_DIR = TARGET_ROOT / "config"
-CURRENT_BOOKS_ROOT = Path("/vol1/app/Books/data/uploads")
+CURRENT_BOOKS_ROOT = _path_env("BOOKS_CURRENT_UPLOADS_DIR", TARGET_ROOT)
 CURRENT_BOOKS_DB = CURRENT_BOOKS_ROOT / "config" / "books.db"
 CURRENT_LIBRARY_DB = CURRENT_BOOKS_ROOT / "config" / "library.db"
 TARGET_BOOKS_DB = TARGET_CONFIG_DIR / "books.db"

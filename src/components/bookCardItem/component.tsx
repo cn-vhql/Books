@@ -223,7 +223,7 @@ const BookCardItem: React.FC<BookCardProps> = (props) => {
         )}
       </div>
 
-      {props.isOpenActionDialog && props.book.key === props.currentBook.key ? (
+      {props.isActionDialogTarget ? (
         <div className="action-dialog-parent">
           <ActionDialog {...(actionProps as any)} />
         </div>

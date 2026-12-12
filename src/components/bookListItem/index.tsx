@@ -15,11 +15,24 @@ import { withTranslation } from "react-i18next";
 
 import { stateType } from "../../store";
 import BookListItem from "./component";
+import BookModel from "../../models/Book";
 import { withRouter } from "react-router-dom";
-const mapStateToProps = (state: stateType) => {
+const mapStateToProps = (
+  state: stateType,
+  ownProps: { book: BookModel }
+) => {
+  const currentBookKey = state.book.currentBook
+    ? state.book.currentBook.key
+    : "";
   return {
     percentage: state.progressPanel.percentage,
-    currentBook: state.book.currentBook,
+    // Select a boolean rather than the whole currentBook object: subscribing to
+    // currentBook made every item re-render whenever a different book was
+    // clicked. Only the dialog target and the previous target need to update.
+    isActionDialogTarget:
+      !!state.book.isOpenActionDialog &&
+      !!currentBookKey &&
+      ownProps.book.key === currentBookKey,
     isSelectBook: state.manager.isSelectBook,
     selectedBooks: state.manager.selectedBooks,
     isOpenActionDialog: state.book.isOpenActionDialog,
