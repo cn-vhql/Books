@@ -34,10 +34,14 @@ jobs:
 
       - name: Select Xcode
         run: |
-          XCODE_DEV=/Applications/Xcode_16.2.app/Contents/Developer
+          # Readium 3.11.x pulls sqlite.swift 0.16, whose manifest needs Swift
+          # tools 6.1, so anything older than Xcode 16.3 cannot resolve it.
+          LATEST="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          XCODE_DEV="$LATEST/Contents/Developer"
           if [ ! -d "$XCODE_DEV" ]; then
             XCODE_DEV=/Applications/Xcode.app/Contents/Developer
           fi
+          echo "Selected: $XCODE_DEV"
           sudo xcode-select -s "$XCODE_DEV"
           xcodebuild -version
           xcrun simctl list runtimes | head -20
@@ -100,10 +104,13 @@ jobs:
 
       - name: Select Xcode
         run: |
-          XCODE_DEV=/Applications/Xcode_16.2.app/Contents/Developer
+          # Match the build job: sqlite.swift 0.16 needs Swift tools 6.1.
+          LATEST="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          XCODE_DEV="$LATEST/Contents/Developer"
           if [ ! -d "$XCODE_DEV" ]; then
             XCODE_DEV=/Applications/Xcode.app/Contents/Developer
           fi
+          echo "Selected: $XCODE_DEV"
           sudo xcode-select -s "$XCODE_DEV"
           xcodebuild -version
 
