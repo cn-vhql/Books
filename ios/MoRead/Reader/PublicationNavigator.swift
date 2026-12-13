@@ -9,126 +9,94 @@ enum SelectionAction {
     case note
 }
 
-/// Wraps Readium's `EPUBNavigatorViewController` / `PDFNavigatorViewController`
-/// in SwiftUI and translates Readium events into the app's view model.
-struct PublicationReaderView: UIViewControllerRepresentable {
-    @ObservedObject var model: ReaderViewModel
-    @ObservedObject var store: AppStore
+/// Owns the Readium navigator for one reading session and acts as its delegate.
+///
+/// `PublicationNavigatorHost` presents `controller` inside a thin
+/// `NavigatorHostController`, which pins it with Auto Layout and catches the
+/// selection menu's custom actions from the responder chain.
+@MainActor
+final class PublicationNavigator: NSObject {
+    // MARK: Callbacks (re-bound on every SwiftUI update)
 
-    /// Called when the user taps the middle of the page (toggle chrome).
-    let onTapCenter: () -> Void
-    /// Called when a custom selection action fires.
-    let onSelectionAction: (SelectionAction, Locator, String) -> Void
-    /// Called when a highlight decoration is tapped.
-    let onHighlightTap: (NoteRecord, CGRect?) -> Void
-
-    func makeUIViewController(context: Context) -> NavigatorContainerController {
-        let controller = NavigatorContainerController()
-        controller.model = model
-        controller.store = store
-        controller.onTapCenter = onTapCenter
-        controller.onSelectionAction = onSelectionAction
-        controller.onHighlightTap = onHighlightTap
-        return controller
-    }
-
-    func updateUIViewController(_ controller: NavigatorContainerController, context: Context) {
-        controller.onTapCenter = onTapCenter
-        controller.onSelectionAction = onSelectionAction
-        controller.onHighlightTap = onHighlightTap
-        controller.applyPendingIntents()
-        controller.reloadIfSettingsChanged()
-    }
-}
-
-// MARK: - Container controller
-
-/// Hosts the Readium navigator and acts as its delegate.
-final class NavigatorContainerController: UIViewController {
-    var model: ReaderViewModel?
-    var store: AppStore?
     var onTapCenter: (() -> Void)?
     var onSelectionAction: ((SelectionAction, Locator, String) -> Void)?
     var onHighlightTap: ((NoteRecord, CGRect?) -> Void)?
 
+    // MARK: State
+
+    /// `ReaderViewModel` owns this object, so the back reference stays weak.
+    private weak var model: ReaderViewModel?
+
     private var epubNavigator: EPUBNavigatorViewController?
     private var pdfNavigator: PDFNavigatorViewController?
-    private var navigator: (UIViewController & VisualNavigator & SelectableNavigator)?
     private var edgeAdapter: DirectionalNavigationAdapter?
     private var lastSelection: Selection?
-    private var didBuild = false
     private var lastBookmarkRequest = 0
     private var appliedNoteIDs: Set<String> = []
     private var lastSettings: ReadingSettings?
 
     private let decorationGroup: DecorationGroup = "annotation"
 
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .clear
+    /// The navigator view controller that `NavigatorHostController` embeds.
+    private(set) var controller: UIViewController?
+
+    init(model: ReaderViewModel) {
+        self.model = model
+        super.init()
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        buildIfNeeded()
+    private var navigator: (UIViewController & VisualNavigator & SelectableNavigator)? {
+        if let epubNavigator { return epubNavigator }
+        if let pdfNavigator { return pdfNavigator }
+        return nil
     }
 
-    private func buildIfNeeded() {
-        guard !didBuild, let model, let publication = model.publication else { return }
-        didBuild = true
+    // MARK: Building
+
+    /// Builds the navigator for `model.publication`. Throws on failure so the
+    /// caller can surface the reason instead of showing a blank page.
+    func build() throws {
+        guard controller == nil, let model, let publication = model.publication else { return }
         lastSettings = model.storeSettings
 
-        do {
-            if publication.conforms(to: .epub) || publication.conforms(to: .divina) {
-                let config = EPUBNavigatorViewController.Configuration(
-                    preferences: makePreferences(model.storeSettings),
-                    editingActions: makeEditingActions(),
-                    contentInset: [
-                        .compact: (top: 24, bottom: 28),
-                        .regular: (top: 40, bottom: 44),
-                    ]
-                )
-                let controller = try EPUBNavigatorViewController(
-                    publication: publication,
-                    initialLocation: model.initialLocator,
-                    config: config
-                )
-                controller.delegate = self
-                epubNavigator = controller
-                navigator = controller
-                attach(controller)
-                controller.observeDecorationInteractions(inGroup: decorationGroup) { [weak self] event in
-                    guard let self, let model = self.model else { return }
-                    guard let note = model.notes.first(where: { $0.key == event.decoration.id }) else { return }
-                    let rect = event.rect
-                    Task { @MainActor in self.onHighlightTap?(note, rect) }
-                }
-            } else {
-                let controller = try PDFNavigatorViewController(
-                    publication: publication,
-                    initialLocation: model.initialLocator,
-                    config: PDFNavigatorViewController.Configuration(
-                        editingActions: makeEditingActions()
-                    ),
-                    delegate: self
-                )
-                pdfNavigator = controller
-                navigator = controller
-                attach(controller)
+        if publication.conforms(to: .epub) || publication.conforms(to: .divina) {
+            let config = EPUBNavigatorViewController.Configuration(
+                preferences: makePreferences(model.storeSettings),
+                editingActions: makeEditingActions(),
+                contentInset: [
+                    .compact: (top: 24, bottom: 28),
+                    .regular: (top: 40, bottom: 44),
+                ]
+            )
+            let epub = try EPUBNavigatorViewController(
+                publication: publication,
+                initialLocation: model.initialLocator,
+                config: config
+            )
+            epub.delegate = self
+            epubNavigator = epub
+            controller = epub
+            epub.observeDecorationInteractions(inGroup: decorationGroup) { [weak self] event in
+                guard let self, let model = self.model else { return }
+                guard let note = model.notes.first(where: { $0.key == event.decoration.id }) else { return }
+                let rect = event.rect
+                Task { @MainActor in self.onHighlightTap?(note, rect) }
             }
-            applyPageTurnStyle(current: model.storeSettings)
-            refreshDecorations()
-        } catch {
-            model.loadError = error.localizedDescription
+        } else {
+            let pdf = try PDFNavigatorViewController(
+                publication: publication,
+                initialLocation: model.initialLocator,
+                config: PDFNavigatorViewController.Configuration(
+                    editingActions: makeEditingActions()
+                ),
+                delegate: self
+            )
+            pdfNavigator = pdf
+            controller = pdf
         }
-    }
 
-    private func attach(_ controller: UIViewController) {
-        addChild(controller)
-        controller.view.frame = view.bounds
-        controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(controller.view)
-        controller.didMove(toParent: self)
+        applyPageTurnStyle(current: model.storeSettings)
+        refreshDecorations()
     }
 
     // MARK: Preferences
@@ -166,8 +134,8 @@ final class NavigatorContainerController: UIViewController {
 
     private func makeEditingActions() -> [EditingAction] {
         [
-            EditingAction(title: "划线", action: #selector(handleHighlightAction)),
-            EditingAction(title: "写想法", action: #selector(handleNoteAction)),
+            EditingAction(title: "划线", action: #selector(NavigatorHostController.handleHighlightAction)),
+            EditingAction(title: "写想法", action: #selector(NavigatorHostController.handleNoteAction)),
             .lookup,
             .share,
         ]
@@ -262,14 +230,18 @@ final class NavigatorContainerController: UIViewController {
 
     // MARK: Selection actions
 
-    @objc private func handleHighlightAction() {
-        guard let selection = lastSelection else { return }
+    /// Called by `NavigatorHostController` when the selection menu's
+    /// "划线" item is tapped.
+    func triggerHighlight() {
+        guard let model, let selection = lastSelection else { return }
         let text = selection.locator.text.highlight ?? ""
-        onSelectionAction?(.highlight(model?.storeSettings.lastHighlightColor ?? .yellow), selection.locator, text)
+        onSelectionAction?(.highlight(model.storeSettings.lastHighlightColor), selection.locator, text)
         navigator?.clearSelection()
     }
 
-    @objc private func handleNoteAction() {
+    /// Called by `NavigatorHostController` when the selection menu's
+    /// "写想法" item is tapped.
+    func triggerNote() {
         guard let selection = lastSelection else { return }
         let text = selection.locator.text.highlight ?? ""
         onSelectionAction?(.note, selection.locator, text)
@@ -279,7 +251,7 @@ final class NavigatorContainerController: UIViewController {
 
 // MARK: - Delegates
 
-extension NavigatorContainerController: EPUBNavigatorDelegate, PDFNavigatorDelegate {
+extension PublicationNavigator: EPUBNavigatorDelegate, PDFNavigatorDelegate {
     func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
         guard let model else { return }
         model.publicationLocation = locator
@@ -292,7 +264,9 @@ extension NavigatorContainerController: EPUBNavigatorDelegate, PDFNavigatorDeleg
 
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
         guard let model else { return }
-        let width = view.bounds.width
+        // Measure against the navigator's own view: this host no longer wraps
+        // the navigator in a container controller.
+        let width = navigator.view?.bounds.width ?? 0
         guard width > 0 else { return }
         if model.storeSettings.pageTurnStyle == .scroll {
             onTapCenter?()
@@ -325,5 +299,90 @@ extension NavigatorContainerController: EPUBNavigatorDelegate, PDFNavigatorDeleg
             return false
         }
         return true
+    }
+}
+
+// MARK: - SwiftUI host
+
+/// Bridges Readium's navigator into SwiftUI.
+///
+/// This is a thin container rather than the navigator itself for two reasons:
+///
+/// * `EditingAction` dispatches its selector through the responder chain, and
+///   the documented place to implement it is "the `UIViewController` wrapping
+///   the navigator". A plain `NSObject` delegate would never be reached, so the
+///   highlight/note menu items would silently do nothing.
+/// * The navigator is pinned with Auto Layout constraints instead of a manual
+///   `frame`. Hand-positioning it produced a zero-sized web view and a blank
+///   page.
+struct PublicationNavigatorHost: UIViewControllerRepresentable {
+    let navigator: PublicationNavigator
+
+    /// Called when the user taps the middle of the page (toggle chrome).
+    let onTapCenter: () -> Void
+    /// Called when a custom selection action fires.
+    let onSelectionAction: (SelectionAction, Locator, String) -> Void
+    /// Called when a highlight decoration is tapped.
+    let onHighlightTap: (NoteRecord, CGRect?) -> Void
+
+    func makeUIViewController(context: Context) -> NavigatorHostController {
+        bindCallbacks()
+        return NavigatorHostController(publicationNavigator: navigator)
+    }
+
+    func updateUIViewController(_ controller: NavigatorHostController, context: Context) {
+        bindCallbacks()
+        navigator.applyPendingIntents()
+        navigator.reloadIfSettingsChanged()
+    }
+
+    private func bindCallbacks() {
+        navigator.onTapCenter = onTapCenter
+        navigator.onSelectionAction = onSelectionAction
+        navigator.onHighlightTap = onHighlightTap
+    }
+}
+
+/// Hosts the navigator view controller and implements the custom editing
+/// action selectors, which reach us through the responder chain.
+final class NavigatorHostController: UIViewController {
+    private let publicationNavigator: PublicationNavigator
+
+    init(publicationNavigator: PublicationNavigator) {
+        self.publicationNavigator = publicationNavigator
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        guard let navigator = publicationNavigator.controller else { return }
+        addChild(navigator)
+        navigator.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(navigator.view)
+        NSLayoutConstraint.activate([
+            navigator.view.topAnchor.constraint(equalTo: view.topAnchor),
+            navigator.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            navigator.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            navigator.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        navigator.didMove(toParent: self)
+    }
+
+    // `canBecomeFirstResponder` is irrelevant here: the menu actions are
+    // resolved by walking up from the navigator's web view to this controller.
+    override var canBecomeFirstResponder: Bool { true }
+
+    @objc fileprivate func handleHighlightAction() {
+        publicationNavigator.triggerHighlight()
+    }
+
+    @objc fileprivate func handleNoteAction() {
+        publicationNavigator.triggerNote()
     }
 }

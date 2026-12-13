@@ -182,7 +182,8 @@ struct BookDetailSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack(alignment: .top, spacing: 16) {
-                        BookCoverView(book: displayBook, width: 104, localImage: store.localCover(for: displayBook))
+                        BookCoverView(book: displayBook, localImage: store.localCover(for: displayBook))
+                            .frame(width: 104)
                         VStack(alignment: .leading, spacing: 6) {
                             Text(displayBook.name)
                                 .font(.system(size: 18, weight: .semibold))

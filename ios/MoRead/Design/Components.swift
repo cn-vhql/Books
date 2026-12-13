@@ -60,13 +60,17 @@ struct CircleIconButton: View {
 // MARK: - Book cover
 
 /// Renders a book cover, falling back to a generated typographic cover.
+///
+/// The cover is sized by an aspect ratio rather than a fixed width so grid
+/// cells can flow with the available space, the way the reference reader lays
+/// its shelf out.
 struct BookCoverView: View {
     let book: LibraryBook
-    var width: CGFloat = 100
-    var cornerRadius: CGFloat = 6
+    var cornerRadius: CGFloat = 5
     var localImage: UIImage? = nil
 
-    private var height: CGFloat { width * 1.44 }
+    /// 0.70 matches the typical trade-paperback proportion.
+    static let aspectRatio: CGFloat = 0.70
 
     var body: some View {
         Group {
@@ -75,23 +79,22 @@ struct BookCoverView: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             } else {
-                GeneratedCoverView(book: book, width: width)
+                GeneratedCoverView(book: book)
             }
         }
-        .frame(width: width, height: height)
+        .aspectRatio(Self.aspectRatio, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .stroke(Color.black.opacity(0.06), lineWidth: 0.5)
+                .stroke(Color.black.opacity(0.07), lineWidth: 0.5)
         )
-        .shadow(color: Color.black.opacity(0.14), radius: 6, x: 0, y: 3)
+        .shadow(color: Color.black.opacity(0.16), radius: 5, x: 0, y: 2)
     }
 }
 
 /// A deterministic typographic stand-in cover, in the spirit of WeRead's defaults.
 struct GeneratedCoverView: View {
     let book: LibraryBook
-    var width: CGFloat
 
     private var palette: [Color] {
         [

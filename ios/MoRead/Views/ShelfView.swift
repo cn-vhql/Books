@@ -31,25 +31,29 @@ struct MainTabView: View {
         TabView(selection: $selection) {
             ShelfView()
                 .tabItem {
-                    Label("书架", systemImage: "books.vertical")
+                    Label("书架", systemImage: selection == .shelf ? "book.fill" : "book")
+                        .environment(\.symbolVariants, .none)
                 }
                 .tag(Tab.shelf)
 
             DiscoverView()
                 .tabItem {
-                    Label("发现", systemImage: "sparkles")
+                    Label("发现", systemImage: "safari")
+                        .environment(\.symbolVariants, .none)
                 }
                 .tag(Tab.discover)
 
             AllNotesView()
                 .tabItem {
-                    Label("笔记", systemImage: "quote.bubble")
+                    Label("笔记", systemImage: "note.text")
+                        .environment(\.symbolVariants, .none)
                 }
                 .tag(Tab.notes)
 
             ProfileView()
                 .tabItem {
                     Label("我的", systemImage: "person")
+                        .environment(\.symbolVariants, .none)
                 }
                 .tag(Tab.profile)
         }
@@ -81,7 +85,12 @@ struct ShelfView: View {
     @State private var showFilter = false
     @FocusState private var searchFocused: Bool
 
-    private let columns = [GridItem(.adaptive(minimum: 96, maximum: 130), spacing: 16)]
+    /// Shelf geometry. `.adaptive` already derives the column count from the
+    /// available width, so no GeometryReader (and no zero-height trap) is
+    /// needed. 92pt is the reference reader's minimum cover width; the gutter
+    /// stays at 16 to line up with `SectionHeader`.
+    private static let gridPadding: CGFloat = 16
+    private let columns = [GridItem(.adaptive(minimum: 92, maximum: 180), spacing: 16, alignment: .top)]
 
     var body: some View {
         CompatNavigationStack {
@@ -114,7 +123,7 @@ struct ShelfView: View {
                             }
                             .frame(height: 320)
                         } else {
-                            LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
+                            LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
                                 ForEach(store.books) { book in
                                     Button {
                                         detailBook = book
@@ -130,7 +139,7 @@ struct ShelfView: View {
                                     .task { await store.cacheCover(for: book) }
                                 }
                             }
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, Self.gridPadding)
 
                             if store.isLoadingLibrary {
                                 HStack {
@@ -204,7 +213,7 @@ struct ShelfView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Self.gridPadding)
         }
     }
 
@@ -213,7 +222,8 @@ struct ShelfView: View {
             selectedBook = book
         } label: {
             HStack(spacing: 14) {
-                BookCoverView(book: book, width: 54, localImage: store.localCover(for: book))
+                BookCoverView(book: book, localImage: store.localCover(for: book))
+                    .frame(width: 54)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("继续阅读")
                         .font(.system(size: 11, weight: .medium))
@@ -239,7 +249,7 @@ struct ShelfView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Color(.secondarySystemGroupedBackground))
             )
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Self.gridPadding)
         }
         .buttonStyle(.plain)
     }
@@ -260,7 +270,7 @@ struct ShelfView: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Self.gridPadding)
         .redacted(reason: .placeholder)
     }
 }
@@ -273,31 +283,32 @@ struct BookGridCell: View {
     var cover: UIImage?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            ZStack(alignment: .bottomLeading) {
-                BookCoverView(book: book, width: 110, localImage: cover)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                if progress > 0.001 {
-                    Text("\(Int(progress * 100))%")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.black.opacity(0.55)))
-                        .padding(6)
-                }
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            BookCoverView(book: book, localImage: cover)
+                .frame(maxWidth: 180)
+                .frame(maxWidth: .infinity)
+
             Text(book.name)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(.system(size: 13, weight: .semibold))
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
                 .foregroundStyle(.primary)
-            if !book.author.isEmpty {
-                Text(book.author)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+                .padding(.top, 10)
+
+            Text(book.author.isEmpty ? "未知作者" : book.author)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.top, 3)
+
+            ThinProgressBar(progress: progress)
+                .padding(.top, 12)
+
+            Text(progress > 0.001 ? "已读 \(Int((progress * 100).rounded()))%" : "未开始")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.top, 7)
         }
     }
 }
@@ -348,7 +359,8 @@ struct DiscoverView: View {
                                             detailBook = book
                                         } label: {
                                             VStack(alignment: .leading, spacing: 6) {
-                                                BookCoverView(book: book, width: 92, localImage: store.localCover(for: book))
+                                                BookCoverView(book: book, localImage: store.localCover(for: book))
+                                                    .frame(width: 92)
                                                 Text(book.name)
                                                     .font(.system(size: 11.5))
                                                     .foregroundStyle(.primary)
@@ -374,7 +386,8 @@ struct DiscoverView: View {
                                         detailBook = book
                                     } label: {
                                         HStack(spacing: 12) {
-                                            BookCoverView(book: book, width: 38, localImage: store.localCover(for: book))
+                                            BookCoverView(book: book, localImage: store.localCover(for: book))
+                                                .frame(width: 38)
                                             VStack(alignment: .leading, spacing: 3) {
                                                 Text(book.name)
                                                     .font(.system(size: 14, weight: .medium))
@@ -625,7 +638,8 @@ struct AllNotesView: View {
                         .font(.system(size: 14, weight: .semibold))
                     ForEach(inProgressBooks) { book in
                         HStack(spacing: 12) {
-                            BookCoverView(book: book, width: 34, localImage: store.localCover(for: book))
+                            BookCoverView(book: book, localImage: store.localCover(for: book))
+                            .frame(width: 34)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(book.name)
                                     .font(.system(size: 13))

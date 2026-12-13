@@ -26,6 +26,8 @@ final class ReaderViewModel: ObservableObject {
 
     /// Set for Readium-backed books (EPUB, PDF).
     @Published private(set) var publication: Publication?
+    /// Owns the Readium navigator once the publication is open.
+    @Published private(set) var navigator: PublicationNavigator?
     /// Set for plain-text books.
     @Published private(set) var textBook: TextBook?
 
@@ -133,6 +135,16 @@ final class ReaderViewModel: ObservableObject {
                 }
                 totalPositions = positions.count
             }
+
+            // Build the navigator here rather than in a view callback, so a
+            // failure surfaces as an error instead of a blank reading page.
+            let navigator = PublicationNavigator(model: self)
+            try navigator.build()
+            guard navigator.controller != nil else {
+                loadError = "无法创建阅读器视图"
+                return
+            }
+            self.navigator = navigator
         } catch {
             loadError = error.localizedDescription
         }

@@ -134,10 +134,9 @@ struct ReaderView: View {
                 .tint(theme.secondaryColor)
         } else if let error = model.loadError {
             ErrorStateView(message: error, theme: theme) { dismiss() }
-        } else if model.publication != nil {
-            PublicationReaderView(
-                model: model,
-                store: store,
+        } else if let navigator = model.navigator, model.publication != nil {
+            PublicationNavigatorHost(
+                navigator: navigator,
                 onTapCenter: toggleChrome,
                 onSelectionAction: { action, locator, text in
                     switch action {
