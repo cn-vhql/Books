@@ -16,7 +16,7 @@ struct TableOfContentsSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Group {
                 if model.chapters.isEmpty {
                     EmptyStateView(systemName: "list.bullet", title: "暂无目录", message: "这本书没有可用的章节信息")
@@ -51,14 +51,14 @@ struct TableOfContentsSheet: View {
             .navigationTitle("目录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     Button {
                         reversed.toggle()
                     } label: {
                         Image(systemName: reversed ? "arrow.up" : "arrow.down")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("完成") { dismiss() }
                 }
             }
@@ -287,7 +287,7 @@ struct NotesPanelSheet: View {
 
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Group {
                 if model.notes.isEmpty {
                     EmptyStateView(
@@ -319,7 +319,7 @@ struct NotesPanelSheet: View {
             .navigationTitle("笔记 · \(model.notes.count)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("完成") { dismiss() }
                 }
             }
@@ -335,7 +335,7 @@ struct NotesPanelSheet: View {
                         Task { await model.updateNoteBody(note, body: body) }
                     }
                 )
-                .presentationDetents([.height(340), .large])
+                .sheetDetents([.height(340), .large])
             }
         }
     }
@@ -388,7 +388,7 @@ struct BookmarksPanelSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Group {
                 if model.bookmarks.isEmpty {
                     EmptyStateView(systemName: "bookmark", title: "还没有书签", message: "点击右上角书签按钮即可标记当前位置")
@@ -435,7 +435,7 @@ struct BookmarksPanelSheet: View {
             .navigationTitle("书签 · \(model.bookmarks.count)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("完成") { dismiss() }
                 }
             }
@@ -535,7 +535,7 @@ struct NoteEditorSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 8) {
                     Rectangle()
@@ -550,7 +550,7 @@ struct NoteEditorSheet: View {
 
                 TextEditor(text: $noteText)
                     .font(.system(size: 15))
-                    .scrollContentBackground(.hidden)
+                    .compatScrollContentBackgroundHidden()
                     .padding(.horizontal, 14)
                     .frame(minHeight: 140)
                     .overlay(alignment: .topLeading) {
@@ -587,15 +587,15 @@ struct NoteEditorSheet: View {
             .navigationTitle("写想法")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     Button("取消") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("保存") {
                         onSave(noteText, color)
                         dismiss()
                     }
-                    .fontWeight(.semibold)
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(Color.brand)
                 }
             }
@@ -624,7 +624,7 @@ struct HighlightDetailSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 6) {
@@ -681,7 +681,7 @@ struct HighlightDetailSheet: View {
             .navigationTitle("划线")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     Button(role: .destructive) {
                         onDelete()
                         dismiss()
@@ -689,13 +689,13 @@ struct HighlightDetailSheet: View {
                         Image(systemName: "trash")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     if editing {
                         Button("保存") {
                             onSaveNote(draft)
                             editing = false
                         }
-                        .fontWeight(.semibold)
+                        .font(.body.weight(.semibold))
                     } else {
                         Button("完成") { dismiss() }
                     }

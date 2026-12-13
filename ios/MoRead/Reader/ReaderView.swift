@@ -55,7 +55,7 @@ struct ReaderView: View {
                 .transition(.opacity)
             }
         }
-        .statusBarHidden(!showChrome)
+        .compatStatusBarHidden(!showChrome)
         .task {
             await model.load()
             textChapter = model.initialTextPosition?.chapterIndex ?? 0
@@ -78,18 +78,15 @@ struct ReaderView: View {
         }
         .sheet(isPresented: $showSettings) {
             ReaderSettingsSheet(store: store)
-                .presentationDetents([.height(430), .large])
-                .presentationDragIndicator(.visible)
+                .sheetDetents([.height(430), .large])
         }
         .sheet(isPresented: $showNotes) {
             NotesPanelSheet(model: model, theme: theme)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .sheetDetents([.medium, .large])
         }
         .sheet(isPresented: $showBookmarks) {
             BookmarksPanelSheet(model: model, theme: theme)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .sheetDetents([.medium, .large])
         }
         .sheet(isPresented: $showSelectionSheet) {
             if let selection = pendingSelection {
@@ -98,8 +95,7 @@ struct ReaderView: View {
                 } onDismiss: {
                     pendingSelection = nil
                 }
-                .presentationDetents([.height(180)])
-                .presentationDragIndicator(.visible)
+                .sheetDetents([.height(180)])
             }
         }
         .sheet(item: $noteEditor) { draft in
@@ -125,8 +121,7 @@ struct ReaderView: View {
                     Task { await model.updateNoteBody(hit.record, body: body) }
                 }
             )
-            .presentationDetents([.height(320), .large])
-            .presentationDragIndicator(.visible)
+            .sheetDetents([.height(320), .large])
         }
     }
 

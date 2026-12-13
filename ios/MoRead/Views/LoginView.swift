@@ -178,7 +178,7 @@ struct BookDetailSheet: View {
     private var displayBook: LibraryBook { fullBook ?? book }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack(alignment: .top, spacing: 16) {
@@ -282,10 +282,10 @@ struct BookDetailSheet: View {
             .navigationTitle("书籍详情")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     Button("关闭") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         if downloaded {
                             Button("删除本地文件", role: .destructive) { showDeleteConfirm = true }

@@ -84,7 +84,7 @@ struct ShelfView: View {
     private let columns = [GridItem(.adaptive(minimum: 96, maximum: 130), spacing: 16)]
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20, pinnedViews: []) {
                     if !store.tags.isEmpty {
@@ -161,7 +161,7 @@ struct ShelfView: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Button("刷新书架") {
                             Task { await store.reloadLibrary() }
@@ -331,7 +331,7 @@ struct DiscoverView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     if let book = store.continueReadingBook {
@@ -479,7 +479,7 @@ struct AllNotesView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             VStack(spacing: 0) {
                 Picker("", selection: $mode) {
                     ForEach(Mode.allCases) { mode in
@@ -715,7 +715,7 @@ struct ProfileView: View {
     @State private var showServerInfo = false
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             List {
                 Section {
                     HStack(spacing: 14) {
@@ -740,10 +740,10 @@ struct ProfileView: View {
                 }
 
                 Section("阅读数据") {
-                    LabeledContent("划线想法", value: "\(store.notes.count)")
-                    LabeledContent("书签", value: "\(store.bookmarks.count)")
-                    LabeledContent("书籍总数", value: "\(store.books.count)")
-                    LabeledContent("本地占用", value: BookStore.sizeOfDownloadedBooks().fileSizeText)
+                    LabeledRow("划线想法", value: "\(store.notes.count)")
+                    LabeledRow("书签", value: "\(store.bookmarks.count)")
+                    LabeledRow("书籍总数", value: "\(store.books.count)")
+                    LabeledRow("本地占用", value: BookStore.sizeOfDownloadedBooks().fileSizeText)
                 }
 
                 Section("服务器") {
@@ -764,8 +764,8 @@ struct ProfileView: View {
                 }
 
                 Section("关于") {
-                    LabeledContent("版本", value: appVersion)
-                    LabeledContent("阅读引擎", value: "Readium 3.11")
+                    LabeledRow("版本", value: appVersion)
+                    LabeledRow("阅读引擎", value: "Readium 3.11")
                     Link(destination: URL(string: "https://github.com/readium/swift-toolkit")!) {
                         HStack {
                             Text("开源许可")
