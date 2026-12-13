@@ -327,6 +327,10 @@ input,
 }
 
 :root {
+  /* Dark overrides for the surface tokens used by booklist.css. */
+  --bg-color: rgba(47, 52, 55, 1);
+  --bg-color-secondary: rgba(255, 255, 255, 0.08);
+  --text-color: rgba(235, 235, 235, 1);
   --ui-btn-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
   --ui-btn-shadow-hover: 0 14px 28px rgba(0, 0, 0, 0.34);
   --ui-btn-primary-bg: linear-gradient(180deg, #7d6a58 0%, #635243 100%);

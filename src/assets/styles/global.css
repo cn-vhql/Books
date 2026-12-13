@@ -39,6 +39,12 @@
 }
 
 :root {
+  /* These three were referenced by booklist.css but never defined anywhere,
+     so `background: var(--bg-color)` resolved to transparent. The toolbar is
+     position:sticky and books scrolled underneath it. */
+  --bg-color: rgba(255, 255, 255, 1);
+  --bg-color-secondary: rgba(127, 119, 106, 0.08);
+  --text-color: rgba(75, 75, 75, 1);
   --ui-btn-radius: 10px;
   --ui-btn-height-sm: 32px;
   --ui-btn-height-md: 36px;

@@ -229,15 +229,19 @@
   height: min(760px, calc(100vh - 48px));
   left: 50%;
   top: 50%;
-  transform: translate(-50%, -50%);
+  /* Individual translate rather than transform: translate(...). The popup
+     animation drives the standalone `scale` property, and scale applies after
+     translate inside `transform` but before the individual translate — with
+     transform's percentage translate the centre drifts ~42px mid-animation.
+     Keeping both as individual properties makes them compose in one order and
+     the dialog stays perfectly still while it grows. */
+  translate: -50% -50%;
   border-radius: 16px;
   overflow-y: auto;
   overflow-x: hidden;
-  /* The shared popup keyframes animate `transform`, which would replace the
-     translate() that centres this dialog: it would scale from the screen
-     centre and then snap into place when the animation ends. Use a keyframes
-     that keeps the translate so the growth stays anchored where it lands. */
-  animation: popup-centered 0.12s ease-out 0s 1;
+  /* popup animates the standalone `scale` property, so it composes with the
+     translate() above instead of overriding the centring. */
+  animation: popup 0.12s ease-out 0s 1;
   transform-origin: center center;
 }
 .detail-dialog-server-shell {
@@ -596,15 +600,3 @@
   }
 }
 
-/* Keep the centring translate while scaling, so the dialog grows out of the
-   place it will finally sit in instead of snapping there when it ends. */
-@keyframes popup-centered {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.96);
-  }
-  100% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
-  }
-}

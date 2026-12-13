@@ -5,7 +5,11 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  transform: translate(-50%, -50%);
+  /* Individual translate, not transform: translate(...), so it composes with
+     the popup keyframes that animate the standalone `scale` property. A
+     transform percentage translate drifts ~42px against an animated scale.
+     See the popup keyframes in backupDialog.css. */
+  translate: -50% -50%;
   overflow: hidden;
   opacity: 1;
   z-index: 20;
