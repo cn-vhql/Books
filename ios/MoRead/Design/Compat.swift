@@ -83,6 +83,18 @@ extension View {
             self.statusBar(hidden: hidden)
         }
     }
+
+    /// `kerning(_:)` is iOS 16+. Pagination still measures with the real
+    /// value through `.kern` on the attributed string, so page breaks stay
+    /// accurate; on iOS 15 only the glyph spacing is dropped.
+    @ViewBuilder
+    func compatKerning(_ value: CGFloat) -> some View {
+        if #available(iOS 16.0, *) {
+            self.kerning(value)
+        } else {
+            self
+        }
+    }
 }
 
 // MARK: - LabeledContent

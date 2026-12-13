@@ -60,7 +60,7 @@ struct TextReaderView: View {
                 .font(Font(layout.font))
                 .foregroundStyle(settings.theme.textColor)
                 .lineSpacing(layout.lineSpacing)
-                .kerning(CGFloat(settings.letterSpacing))
+                .compatKerning(CGFloat(settings.letterSpacing))
                 .multilineTextAlignment(settings.textAlignment == .justify ? .leading : .leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.horizontal, layout.horizontalInset)
@@ -92,34 +92,33 @@ struct TextReaderView: View {
     private func interactionLayer(size: CGSize) -> some View {
         Color.clear
             .contentShape(Rectangle())
+            // One drag recognizer covers both gestures: a short press becomes a
+            // tap targeted at its x position, a longer horizontal pull turns the
+            // page. (SpatialTapGesture is iOS 16+, so it cannot be used here.)
             .gesture(
-                DragGesture(minimumDistance: 14)
+                DragGesture(minimumDistance: 0)
                     .onChanged { value in
+                        guard abs(value.translation.width) > 10 else { return }
                         isDragging = true
                         dragOffset = value.translation.width * 0.35
                     }
                     .onEnded { value in
+                        let wasDragging = isDragging
                         isDragging = false
-                        let dx = value.translation.width
                         withAnimation(.easeOut(duration: 0.18)) { dragOffset = 0 }
-                        if dx < -50 {
-                            advance(1)
-                        } else if dx > 50 {
-                            advance(-1)
-                        }
-                    }
-            )
-            .highPriorityGesture(
-                SpatialTapGesture()
-                    .onEnded { value in
-                        guard !isDragging else { return }
-                        let ratio = value.location.x / max(size.width, 1)
-                        if ratio < 0.28 {
-                            advance(-1)
-                        } else if ratio > 0.72 {
-                            advance(1)
-                        } else {
-                            onTapCenter()
+
+                        let dx = value.translation.width
+                        if abs(dx) > 50 {
+                            advance(dx < 0 ? 1 : -1)
+                        } else if !wasDragging, abs(value.translation.height) < 24 {
+                            let ratio = value.location.x / max(size.width, 1)
+                            if ratio < 0.28 {
+                                advance(-1)
+                            } else if ratio > 0.72 {
+                                advance(1)
+                            } else {
+                                onTapCenter()
+                            }
                         }
                     }
             )
