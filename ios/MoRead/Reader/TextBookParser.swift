@@ -60,7 +60,12 @@ enum TextBookParser {
         if let text = String(data: data, encoding: String.Encoding(rawValue: gb)) {
             return (text, "GB18030")
         }
-        for encoding in [String.Encoding.big5, .utf16, .isoLatin1] {
+        let big5 = String.Encoding(
+            rawValue: CFStringConvertEncodingToNSStringEncoding(
+                CFStringEncoding(CFStringEncodings.big5.rawValue)
+            )
+        )
+        for encoding in [big5, String.Encoding.utf16, .isoLatin1] {
             if let text = String(data: data, encoding: encoding) {
                 return (text, "\(encoding)")
             }

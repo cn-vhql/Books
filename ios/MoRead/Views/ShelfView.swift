@@ -77,7 +77,6 @@ struct ShelfView: View {
     @EnvironmentObject private var store: AppStore
     @State private var selectedBook: LibraryBook?
     @State private var detailBook: LibraryBook?
-    @State private var searchMode = false
     @State private var query = ""
     @State private var showFilter = false
     @FocusState private var searchFocused: Bool
@@ -148,7 +147,11 @@ struct ShelfView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("书架")
             .navigationBarTitleDisplayMode(.large)
-            .searchable(text: $query, isPresented: $searchMode, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索书名或作者")
+            .searchable(
+                text: $query,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "搜索书名或作者"
+            )
             .onSubmit(of: .search) {
                 Task { await store.search(query) }
             }
