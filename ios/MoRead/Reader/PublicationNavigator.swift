@@ -2,6 +2,7 @@ import ReadiumNavigator
 import ReadiumShared
 import SwiftUI
 import UIKit
+import WebKit
 
 /// Actions triggered from the text selection menu.
 enum SelectionAction {
@@ -36,6 +37,31 @@ final class PublicationNavigator: NSObject {
     private var lastSettings: ReadingSettings?
 
     private let decorationGroup: DecorationGroup = "annotation"
+
+    /// Snapshot of what the web view actually looks like on screen. Used to
+    /// tell "the navigator never mounted a web view" apart from "it mounted one
+    /// but it stayed transparent" when the reading page comes out blank.
+    func debugSnapshot() -> String {
+        guard let root = controller?.view else { return "navigator 未挂载" }
+        var lines: [String] = []
+        lines.append("容器: \(Int(root.bounds.width))x\(Int(root.bounds.height))")
+        lines.append("子视图: \(root.subviews.count)")
+        var webViews: [WKWebView] = []
+        func walk(_ view: UIView) {
+            if let web = view as? WKWebView { webViews.append(web) }
+            view.subviews.forEach(walk)
+        }
+        walk(root)
+        lines.append("WebView: \(webViews.count)")
+        for web in webViews.prefix(2) {
+            let b = web.bounds
+            let scroll = web.scrollView
+            lines.append("  frame \(Int(b.width))x\(Int(b.height)) alpha=\(String(format: "%.2f", web.alpha)) hidden=\(web.isHidden)")
+            lines.append("  scroll \(Int(scroll.contentSize.width))x\(Int(scroll.contentSize.height)) zoom=\(String(format: "%.2f", scroll.zoomScale))")
+            lines.append("  loaded=\(!web.isLoading) progress=\(String(format: "%.2f", web.estimatedProgress))")
+        }
+        return lines.joined(separator: "\n")
+    }
 
     /// The navigator view controller that `NavigatorHostController` embeds.
     private(set) var controller: UIViewController?

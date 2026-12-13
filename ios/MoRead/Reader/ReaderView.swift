@@ -213,19 +213,23 @@ struct ReaderView: View {
     /// out the content. If that never happens the page stays blank with no
     /// hint at all, so after a grace period we surface the state we do know.
     private func watchForBlankPage() async {
-        guard model.publication != nil, !model.contentReady else { return }
+        // Covers every path that ends in a white page: a publication that never
+        // opened, a navigator that never mounted, and a web view that mounted
+        // but stayed transparent. All of them look identical to the reader.
+        guard model.textBook == nil else { return }
+        if model.contentReady { return }
         try? await Task.sleep(nanoseconds: 6_000_000_000)
-        guard !Task.isCancelled, model.publication != nil, !model.contentReady else { return }
+        guard !Task.isCancelled, model.contentReady == false, model.textBook == nil else { return }
 
         let fileExists = FileManager.default.fileExists(atPath: model.fileURL.path)
         let size = (try? FileManager.default.attributesOfItem(atPath: model.fileURL.path)[.size] as? Int) ?? 0
-        let positions = model.totalPositions
+        let snapshot = model.navigator?.debugSnapshot() ?? "无 navigator"
         blankDiagnostic = """
         阅读器未渲染内容
-        状态: isLoading=\(model.isLoading) contentReady=false
-        文件: \(model.book.fileExtension) \(size) 字节 存在=\(fileExists)
-        分页: \(positions) 个位置
-        章节: \(model.chapters.count) 个
+        isLoading=\(model.isLoading) ready=\(model.contentReady) err=\(model.loadError ?? "-")
+        文件 \(model.book.fileExtension) \(size)B 存在=\(fileExists)
+        位置 \(model.totalPositions) 章节 \(model.chapters.count)
+        \(snapshot)
         """
     }
 
