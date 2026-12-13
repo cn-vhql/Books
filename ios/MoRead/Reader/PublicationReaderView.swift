@@ -318,7 +318,7 @@ extension NavigatorContainerController: EPUBNavigatorDelegate, PDFNavigatorDeleg
         return true
     }
 
-    func navigator(_ navigator: VisualNavigator, shouldNavigateToLink link: Link) -> Bool {
+    func navigator(_ navigator: VisualNavigator, shouldNavigateToLink link: ReadiumShared.Link) -> Bool {
         let isRemote = link.href.hasPrefix("http://") || link.href.hasPrefix("https://")
         if isRemote, link.mediaType?.isHTML != true, let url = URL(string: link.href) {
             UIApplication.shared.open(url)

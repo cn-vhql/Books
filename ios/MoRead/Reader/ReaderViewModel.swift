@@ -143,7 +143,7 @@ final class ReaderViewModel: ObservableObject {
             return []
         }
         var result: [ReaderChapter] = []
-        func walk(_ link: Link, level: Int) {
+        func walk(_ link: ReadiumShared.Link, level: Int) {
             let title = (link.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             result.append(ReaderChapter(
                 index: result.count,
@@ -348,7 +348,7 @@ final class ReaderViewModel: ObservableObject {
     func goToChapter(_ chapter: ReaderChapter) async {
         if let publication {
             guard let href = AnyURL(legacyHREF: chapter.href) else { return }
-            let link = Link(href: chapter.href, mediaType: MediaType.xhtml)
+            let link = ReadiumShared.Link(href: chapter.href, mediaType: MediaType.xhtml)
             if let locator = await publication.locate(link) {
                 pendingChapterLocator = locator
             } else {
