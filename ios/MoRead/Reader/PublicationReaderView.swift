@@ -266,14 +266,14 @@ final class NavigatorContainerController: UIViewController {
         guard let selection = lastSelection else { return }
         let text = selection.locator.text.highlight ?? ""
         onSelectionAction?(.highlight(model?.storeSettings.lastHighlightColor ?? .yellow), selection.locator, text)
-        navigator.clearSelection()
+        navigator?.clearSelection()
     }
 
     @objc private func handleNoteAction() {
         guard let selection = lastSelection else { return }
         let text = selection.locator.text.highlight ?? ""
         onSelectionAction?(.note, selection.locator, text)
-        navigator.clearSelection()
+        navigator?.clearSelection()
     }
 }
 
