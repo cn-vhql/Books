@@ -112,6 +112,16 @@ struct ReadingSettings: Codable, Equatable {
     var lastHighlightColor: HighlightColor = .yellow
 
     static let defaultFontSizes: [Double] = [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30, 32]
+
+    /// `fontSize` is stored in points for the plain-text reader, but Readium
+    /// expects a multiplier where 1.0 means 100% of the publisher's base size.
+    /// Passing points straight through produced `--USER__fontSize: 1900%` and
+    /// a blank page.
+    static let fontSizeBaseline: Double = 19
+
+    var readiumFontSize: Double {
+        fontSize / Self.fontSizeBaseline
+    }
 }
 
 enum PageTurnStyle: String, CaseIterable, Identifiable, Codable {

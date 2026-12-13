@@ -183,6 +183,12 @@ struct ReaderView: View {
                     )
                 }
             )
+        } else {
+            // Never leave the page completely blank: if none of the branches
+            // above applies (for example a publication whose layout produced no
+            // renderable view), the reader would show an empty background with
+            // no way back to the shelf.
+            ErrorStateView(message: "这本内容无法显示，请尝试重新下载。", theme: theme) { dismiss() }
         }
     }
 

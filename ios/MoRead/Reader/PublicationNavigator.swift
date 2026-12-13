@@ -111,7 +111,7 @@ final class PublicationNavigator: NSObject {
             backgroundColor: ReadiumNavigator.Color(uiColor: UIColor(theme.backgroundColor)),
             columnCount: .one,
             fontFamily: fontFamily,
-            fontSize: settings.fontSize,
+            fontSize: settings.readiumFontSize,
             hyphens: false,
             letterSpacing: settings.letterSpacing,
             lineHeight: settings.lineHeight,
