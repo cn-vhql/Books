@@ -186,7 +186,7 @@ struct NoteRecord: Codable, Identifiable, Equatable {
         percentage = try c.decodeIfPresent(String.self, forKey: .percentage) ?? "0"
         color = try c.decodeIfPresent(String.self, forKey: .color) ?? ""
         tag = try c.decodeIfPresent(String.self, forKey: .tag) ?? ""
-        updatedAt = try c.decodeIfPresent(Int64.self, forKey: .updated_at)
+        updatedAt = try c.decodeIfPresent(Int64.self, forKey: .updatedAt)
     }
 
     init(key: String, bookKey: String, chapter: String, chapterIndex: Int, text: String,
@@ -260,7 +260,7 @@ struct BookmarkRecord: Codable, Identifiable, Equatable {
         label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
         percentage = try c.decodeIfPresent(String.self, forKey: .percentage) ?? "0"
         chapter = try c.decodeIfPresent(String.self, forKey: .chapter) ?? ""
-        updatedAt = try c.decodeIfPresent(Int64.self, forKey: .updated_at)
+        updatedAt = try c.decodeIfPresent(Int64.self, forKey: .updatedAt)
     }
 
     init(key: String, bookKey: String, cfi: String, label: String,
@@ -294,7 +294,7 @@ struct ReadingLocationRecord: Codable, Identifiable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         bookKey = try c.decodeIfPresent(String.self, forKey: .bookKey) ?? ""
         percentage = try c.decodeIfPresent(String.self, forKey: .percentage) ?? "0"
-        updatedAt = try c.decodeIfPresent(Int64.self, forKey: .updated_at)
+        updatedAt = try c.decodeIfPresent(Int64.self, forKey: .updatedAt)
         if let text = (try? c.decodeIfPresent(String.self, forKey: .payload)) ?? nil {
             rawPayload = text
         } else if let object = (try? c.decodeIfPresent([String: AnyCodableValue].self, forKey: .payload)) ?? nil {
