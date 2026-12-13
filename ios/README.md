@@ -2,7 +2,7 @@
 
 `Books`（Go 私有书库服务）的 iOS 原生阅读客户端，界面与交互对标微信读书。
 
-- 语言 / 框架：Swift 5.9 + SwiftUI，iOS 16.0+
+- 语言 / 框架：Swift 5 + SwiftUI，iOS 15.6+
 - 阅读内核：[Readium Swift Toolkit](https://github.com/readium/swift-toolkit) `3.11.1`（EPUB / PDF）
 - 自带 TXT 排版引擎（分页 + 章节识别 + 多编码嗅探）
 - 构建：XcodeGen 生成工程，GitHub Actions 在 macOS runner 上云编译
