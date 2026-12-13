@@ -81,6 +81,12 @@ struct ShelfView: View {
     @EnvironmentObject private var store: AppStore
     @State private var selectedBook: LibraryBook?
     @State private var detailBook: LibraryBook?
+    /// Set when the user taps 阅读 inside the detail sheet. The reader is only
+    /// presented once the sheet has actually finished dismissing: flipping the
+    /// sheet item to nil and presenting a full screen cover in the same run
+    /// loop makes SwiftUI race the two transitions, which can leave an empty
+    /// sheet on screen and never show the reader.
+    @State private var pendingOpenBook: LibraryBook?
     @State private var query = ""
     @State private var showFilter = false
     @FocusState private var searchFocused: Bool
@@ -184,10 +190,10 @@ struct ShelfView: View {
                 }
             }
             .refreshable { await store.reloadLibrary() }
-            .sheet(item: $detailBook) { book in
+            .sheet(item: $detailBook, onDismiss: openPendingBook) { book in
                 BookDetailSheet(book: book) {
+                    pendingOpenBook = book
                     detailBook = nil
-                    selectedBook = book
                 }
             }
             .fullScreenCover(item: $selectedBook) { book in
@@ -195,6 +201,12 @@ struct ShelfView: View {
                     .environmentObject(store)
             }
         }
+    }
+
+    private func openPendingBook() {
+        guard let book = pendingOpenBook else { return }
+        pendingOpenBook = nil
+        selectedBook = book
     }
 
     private func reload(sort: String) async {
@@ -319,6 +331,7 @@ struct DiscoverView: View {
     @EnvironmentObject private var store: AppStore
     @State private var selectedBook: LibraryBook?
     @State private var detailBook: LibraryBook?
+    @State private var pendingOpenBook: LibraryBook?
 
     private var recent: [LibraryBook] {
         Array(store.books.prefix(8))
@@ -423,10 +436,10 @@ struct DiscoverView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("发现")
             .refreshable { await store.reloadLibrary() }
-            .sheet(item: $detailBook) { book in
+            .sheet(item: $detailBook, onDismiss: openPendingBook) { book in
                 BookDetailSheet(book: book) {
+                    pendingOpenBook = book
                     detailBook = nil
-                    selectedBook = book
                 }
             }
             .fullScreenCover(item: $selectedBook) { book in
@@ -434,6 +447,12 @@ struct DiscoverView: View {
                     .environmentObject(store)
             }
         }
+    }
+
+    private func openPendingBook() {
+        guard let book = pendingOpenBook else { return }
+        pendingOpenBook = nil
+        selectedBook = book
     }
 
     private func continueBanner(_ book: LibraryBook) -> some View {

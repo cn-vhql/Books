@@ -59,6 +59,11 @@ final class ReaderViewModel: ObservableObject {
     private var saveTask: Task<Void, Never>?
     private var startedAt = Date()
 
+    /// Set once the navigator reported a reading position, which only happens
+    /// after the web view laid the content out. A navigator that never gets
+    /// there leaves a blank page, so the reader watches it.
+    @Published private(set) var contentReady = false
+
     /// Locator to restore on open (from the server or a bookmark).
     private(set) var initialLocator: Locator?
     /// Chapter/page to restore for plain-text books.
@@ -73,6 +78,10 @@ final class ReaderViewModel: ObservableObject {
         self.book = book
         self.store = store
         self.fileURL = BookStore.bookFileURL(for: book)
+    }
+
+    func markContentReady() {
+        if !contentReady { contentReady = true }
     }
 
     // MARK: Loading

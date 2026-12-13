@@ -20,6 +20,10 @@ struct ReaderView: View {
     @State private var activeHighlight: HighlightHit?
     @State private var textChapter = 0
     @State private var toast: String?
+    /// Filled when the navigator has been mounted for a while without ever
+    /// reporting a reading position. The reader then shows what it knows
+    /// instead of an unexplained blank page.
+    @State private var blankDiagnostic: String?
 
     init(book: LibraryBook, store: AppStore) {
         _model = StateObject(wrappedValue: ReaderViewModel(book: book, store: store))
@@ -37,6 +41,16 @@ struct ReaderView: View {
             if showChrome {
                 chrome
                     .transition(.opacity)
+            }
+
+            if let blankDiagnostic {
+                Text(blankDiagnostic)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.leading)
+                    .padding(12)
+                    .background(Color.white.opacity(0.92))
+                    .padding(.horizontal, 16)
             }
 
             if let toast {
@@ -59,6 +73,7 @@ struct ReaderView: View {
         .task {
             await model.load()
             textChapter = model.initialTextPosition?.chapterIndex ?? 0
+            await watchForBlankPage()
         }
         .onDisappear { model.flushProgress() }
         .onReceive(NotificationCenter.default.publisher(for: .textReaderRequestsNextChapter)) { _ in
@@ -190,6 +205,28 @@ struct ReaderView: View {
             // no way back to the shelf.
             ErrorStateView(message: "这本内容无法显示，请尝试重新下载。", theme: theme) { dismiss() }
         }
+    }
+
+    /// Turns a silent blank page into something the user can report.
+    ///
+    /// The Readium navigator reports a location as soon as the web view laid
+    /// out the content. If that never happens the page stays blank with no
+    /// hint at all, so after a grace period we surface the state we do know.
+    private func watchForBlankPage() async {
+        guard model.publication != nil, !model.contentReady else { return }
+        try? await Task.sleep(nanoseconds: 6_000_000_000)
+        guard !Task.isCancelled, model.publication != nil, !model.contentReady else { return }
+
+        let fileExists = FileManager.default.fileExists(atPath: model.fileURL.path)
+        let size = (try? FileManager.default.attributesOfItem(atPath: model.fileURL.path)[.size] as? Int) ?? 0
+        let positions = model.totalPositions
+        blankDiagnostic = """
+        阅读器未渲染内容
+        状态: isLoading=\(model.isLoading) contentReady=false
+        文件: \(model.book.fileExtension) \(size) 字节 存在=\(fileExists)
+        分页: \(positions) 个位置
+        章节: \(model.chapters.count) 个
+        """
     }
 
     private func textProgression(chapter: Int, page: Int, total: Int) -> Double {

@@ -255,6 +255,7 @@ extension PublicationNavigator: EPUBNavigatorDelegate, PDFNavigatorDelegate {
     func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
         guard let model else { return }
         model.publicationLocation = locator
+        model.markContentReady()
         model.handleLocationChange(locator)
     }
 
