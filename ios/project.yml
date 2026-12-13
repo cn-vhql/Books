@@ -1,0 +1,60 @@
+name: MoRead
+options:
+  bundleIdPrefix: com.cnvhql
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+packages:
+  Readium:
+    url: https://github.com/readium/swift-toolkit
+    exactVersion: 3.11.1
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    SWIFT_STRICT_CONCURRENCY: minimal
+    ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
+    CLANG_ENABLE_MODULES: YES
+
+targets:
+  MoRead:
+    type: application
+    platform: iOS
+    sources:
+      - path: MoRead
+    settings:
+      base:
+        PRODUCT_NAME: MoRead
+        PRODUCT_BUNDLE_IDENTIFIER: com.cnvhql.moread
+        INFOPLIST_FILE: MoRead/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+        DEVELOPMENT_TEAM: ""
+        CODE_SIGN_ENTITLEMENTS: ""
+        ONLY_ACTIVE_ARCH: NO
+    dependencies:
+      - package: Readium
+        product: ReadiumShared
+      - package: Readium
+        product: ReadiumStreamer
+      - package: Readium
+        product: ReadiumNavigator
+
+schemes:
+  MoRead:
+    build:
+      targets:
+        MoRead: all
+    run:
+      config: Debug
+    archive:
+      config: Release

@@ -129,6 +129,9 @@ type libraryTagsResponse struct {
 type recordFilter struct {
 	userID int64
 	role   string
+	// since is an optional millisecond timestamp; when > 0 only records updated
+	// after it are returned (mobile incremental sync).
+	since int64
 }
 
 var allowedRecordTypes = map[string]bool{
@@ -282,6 +285,9 @@ func ensureLibrarySchema() error {
 			return err
 		}
 	}
+	if err := ensureRecordUpdatedAtColumns(db); err != nil {
+		return err
+	}
 	if err := seedDefaultAdmin(db); err != nil {
 		return err
 	}
@@ -293,6 +299,39 @@ func ensureLibrarySchema() error {
 
 func isDuplicateColumnError(err error) bool {
 	return err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column")
+}
+
+// ensureRecordUpdatedAtColumns adds an updated_at millisecond timestamp to the
+// notes and bookmarks tables so that clients can pull only the records changed
+// since their last sync (?since=<ms>).
+func ensureRecordUpdatedAtColumns(db *sql.DB) error {
+	now := time.Now().UnixMilli()
+	stmts := []string{
+		`ALTER TABLE notes ADD COLUMN updated_at INTEGER`,
+		`ALTER TABLE bookmarks ADD COLUMN updated_at INTEGER`,
+	}
+	for _, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil && !isDuplicateColumnError(err) {
+			return err
+		}
+	}
+	// Backfill so that a `since` query does not miss pre-existing rows.
+	for _, table := range []string{"notes", "bookmarks"} {
+		if _, err := db.Exec(`UPDATE `+table+` SET updated_at = ? WHERE updated_at IS NULL`, now); err != nil {
+			return err
+		}
+	}
+	indexStmts := []string{
+		`CREATE INDEX IF NOT EXISTS idx_notes_user_updated ON notes(user_id, updated_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_bookmarks_user_updated ON bookmarks(user_id, updated_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_record_locations_user_updated ON record_locations(user_id, updated_at)`,
+	}
+	for _, stmt := range indexStmts {
+		if _, err := db.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func migrateLegacyUserScopedTables(db *sql.DB) error {
@@ -488,12 +527,29 @@ func currentRecordFilter(user *authenticatedUser) recordFilter {
 	}
 }
 
-func getSessionFromRequest(r *http.Request) (*librarySession, error) {
+// sessionTokenFromRequest extracts the session token from either the browser
+// cookie or an Authorization: Bearer header. Native clients (iOS) cannot rely on
+// cookies, so they send the token returned by POST /api/library/session.
+func sessionTokenFromRequest(r *http.Request) string {
+	if authHeader := strings.TrimSpace(r.Header.Get("Authorization")); authHeader != "" {
+		if parts := strings.SplitN(authHeader, " ", 2); len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") {
+			if token := strings.TrimSpace(parts[1]); token != "" {
+				return token
+			}
+		}
+	}
+	if token := strings.TrimSpace(r.Header.Get("X-Session-Token")); token != "" {
+		return token
+	}
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
-		return nil, err
+		return ""
 	}
-	token := strings.TrimSpace(cookie.Value)
+	return strings.TrimSpace(cookie.Value)
+}
+
+func getSessionFromRequest(r *http.Request) (*librarySession, error) {
+	token := sessionTokenFromRequest(r)
 	if token == "" {
 		return nil, errors.New("missing session token")
 	}
@@ -1120,15 +1176,26 @@ func listLibraryRecords(recordType string, filter recordFilter) ([]map[string]an
 	args := []any{}
 	switch recordType {
 	case "notes":
-		query = `SELECT key, bookKey, chapter, chapterIndex, text, cfi, range, notes, date, percentage, color, tag FROM notes`
+		query = `SELECT key, bookKey, chapter, chapterIndex, text, cfi, range, notes, date, percentage, color, tag, updated_at FROM notes`
 	case "bookmarks":
-		query = `SELECT key, bookKey, cfi, label, percentage, chapter FROM bookmarks`
+		query = `SELECT key, bookKey, cfi, label, percentage, chapter, updated_at FROM bookmarks`
 	case "record_locations":
 		query = `SELECT bookKey, payload, percentage, updated_at FROM record_locations`
 	}
+	conditions := []string{}
 	if filter.role != "admin" {
-		query += ` WHERE user_id = ?`
+		conditions = append(conditions, `user_id = ?`)
 		args = append(args, filter.userID)
+	}
+	if filter.since > 0 {
+		conditions = append(conditions, `COALESCE(updated_at, 0) > ?`)
+		args = append(args, filter.since)
+	}
+	if len(conditions) > 0 {
+		query += ` WHERE ` + strings.Join(conditions, ` AND `)
+	}
+	if recordType != "record_locations" {
+		query += ` ORDER BY COALESCE(updated_at, 0) ASC`
 	}
 	rows, err := db.Query(query, args...)
 	if err != nil {
@@ -1215,11 +1282,12 @@ func saveLibraryRecord(recordType string, raw map[string]any, userID int64) erro
 
 	switch recordType {
 	case "notes":
+		now := time.Now().UnixMilli()
 		tag := marshalJSONValue(raw["tag"])
 		date := marshalJSONValue(raw["date"])
 		_, err = db.Exec(`INSERT OR REPLACE INTO notes
-			(user_id, key, bookKey, chapter, chapterIndex, text, cfi, range, notes, date, percentage, color, tag)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			(user_id, key, bookKey, chapter, chapterIndex, text, cfi, range, notes, date, percentage, color, tag, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			userID,
 			stringValue(raw["key"]),
 			stringValue(raw["bookKey"]),
@@ -1233,11 +1301,13 @@ func saveLibraryRecord(recordType string, raw map[string]any, userID int64) erro
 			stringValue(raw["percentage"]),
 			stringValue(raw["color"]),
 			tag,
+			now,
 		)
 	case "bookmarks":
+		now := time.Now().UnixMilli()
 		_, err = db.Exec(`INSERT OR REPLACE INTO bookmarks
-			(user_id, key, bookKey, cfi, label, percentage, chapter)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			(user_id, key, bookKey, cfi, label, percentage, chapter, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 			userID,
 			stringValue(raw["key"]),
 			stringValue(raw["bookKey"]),
@@ -1245,6 +1315,7 @@ func saveLibraryRecord(recordType string, raw map[string]any, userID int64) erro
 			stringValue(raw["label"]),
 			stringValue(raw["percentage"]),
 			stringValue(raw["chapter"]),
+			now,
 		)
 	case "record_locations":
 		now := time.Now().UnixMilli()
@@ -1909,11 +1980,18 @@ func handleLibrarySession(w http.ResponseWriter, r *http.Request) {
 		setSessionCookie(w, session)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"authenticated": true,
-			"user":          user,
+			"token":         session.Token,
+			"expiresAt":     session.ExpiresAt,
+			"user": map[string]any{
+				"id":       user.ID,
+				"username": user.Username,
+				"role":     user.Role,
+				"enabled":  user.Enabled,
+			},
 		})
 	case http.MethodDelete:
-		if session, err := getSessionFromRequest(r); err == nil {
-			_ = deleteSession(session.Token)
+		if token := sessionTokenFromRequest(r); token != "" {
+			_ = deleteSession(token)
 		}
 		clearSessionCookie(w)
 		writeJSON(w, http.StatusOK, map[string]any{"success": true})
@@ -2464,6 +2542,11 @@ func handleLibraryRecords(w http.ResponseWriter, r *http.Request, path string, c
 		return
 	}
 	filter := currentRecordFilter(currentUser)
+	if raw := strings.TrimSpace(r.URL.Query().Get("since")); raw != "" {
+		if since, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			filter.since = since
+		}
+	}
 
 	if len(parts) == 1 {
 		switch r.Method {

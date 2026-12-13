@@ -1,0 +1,130 @@
+name: iOS
+
+on:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+    inputs:
+      build_ipa:
+        description: 'Also produce an unsigned .ipa'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build MoRead (simulator)
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          XCODE_DEV=/Applications/Xcode_16.2.app/Contents/Developer
+          if [ ! -d "$XCODE_DEV" ]; then
+            XCODE_DEV=/Applications/Xcode.app/Contents/Developer
+          fi
+          sudo xcode-select -s "$XCODE_DEV"
+          xcodebuild -version
+          xcrun simctl list runtimes | head -20
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: ios/build/SourcePackages
+          key: ${{ runner.os }}-spm-${{ hashFiles('ios/project.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-
+
+      - name: Generate project
+        working-directory: ios
+        run: xcodegen generate --spec project.yml
+
+      - name: Resolve packages
+        working-directory: ios
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project MoRead.xcodeproj \
+            -scheme MoRead \
+            -clonedSourcePackagesDirPath build/SourcePackages
+
+      - name: Build for simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project MoRead.xcodeproj \
+            -scheme MoRead \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -clonedSourcePackagesDirPath build/SourcePackages \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee build/xcodebuild.log | \
+            (xcbeautify --renderer github-actions 2>/dev/null || cat)
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: ios/build/xcodebuild.log
+          if-no-files-found: ignore
+
+  ipa:
+    name: Package unsigned ipa
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          XCODE_DEV=/Applications/Xcode_16.2.app/Contents/Developer
+          if [ ! -d "$XCODE_DEV" ]; then
+            XCODE_DEV=/Applications/Xcode.app/Contents/Developer
+          fi
+          sudo xcode-select -s "$XCODE_DEV"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: ios/build/SourcePackages
+          key: ${{ runner.os }}-spm-${{ hashFiles('ios/project.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-
+
+      - name: Build unsigned ipa
+        working-directory: ios
+        run: ./scripts/build-ipa.sh "$PWD/build/out"
+
+      - name: Upload ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoRead-unsigned-ipa
+          path: ios/build/out/MoRead.ipa
+          if-no-files-found: error
